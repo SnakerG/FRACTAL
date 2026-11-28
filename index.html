@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Zoom Infinito</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0a0a0c;
+      font-family: system-ui, -apple-system, sans-serif;
+      touch-action: none; /* Bloquea el rebote y zoom nativo del navegador móvil */
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    .hud {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      background: rgba(18, 18, 22, 0.72);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      z-index: 10;
+    }
+    .hud button {
+      background: transparent;
+      border: none;
+      color: #f4f4f6;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .hud button:active, .hud button.active {
+      background: rgba(255, 255, 255, 0.18);
+    }
+    .hint {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255, 255, 255, 0.65);
+      font-size: 12px;
+      pointer-events: none;
+      background: rgba(0, 0, 0, 0.45);
+      padding: 5px 12px;
+      border-radius: 999px;
+      transition: opacity 0.6s;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="hint" id="hint">Desliza o pellizca para hacer zoom infinito</div>
+  <canvas id="lienzo"></canvas>
+
+  <div class="hud">
+    <button id="btnAuto">▶ Auto</button>
+    <button id="btnReset">↺ Inicio</button>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. CONFIGURACIÓN: PON AQUÍ TUS IMÁGENES (.svg, .png, .webp, .jpg)
+    // =========================================================================
+    // - src: ruta de tu archivo dentro del repositorio.
+    // - escalaSiguiente: tamaño relativo de la siguiente imagen dentro de esta
+    //   (ej. 0.25 significa que la siguiente imagen ocupa el 25% en el centro).
+    // - x, y: punto exacto donde entra la siguiente imagen (0.5, 0.5 = centro).
+    const IMAGENES = [
+      { src: "img/capa1.svg", escalaSiguiente: 0.28, x: 0.5, y: 0.5 },
+      { src: "img/capa2.svg", escalaSiguiente: 0.28, x: 0.5, y: 0.5 },
+      { src: "img/capa3.svg", escalaSiguiente: 0.28, x: 0.5, y: 0.5 }
+    ];
+
+    // Velocidad del modo automático (positivo = entrar, negativo = salir)
+    const VELOCIDAD_AUTO = 0.012;
+    // =========================================================================
+
+    const canvas = document.getElementById("lienzo");
+    const ctx = canvas.getContext("2d");
+    const hint = document.getElementById("hint");
+    const btnAuto = document.getElementById("btnAuto");
+    const btnReset = document.getElementById("btnReset");
+
+    let width = 0, height = 0, dpr = 1;
+    let progreso = 0;      // Posición continua a través de las capas
+    let velocidad = 0;     // Inercia suave
+    let autoPlay = false;
+    let capasCargadas = [];
+
+    // Genera un vector SVG de respaldo si aún no has subido tus archivos a img/
+    function crearRespaldoSVG(indice) {
+      const colores = ["#ff4d6d", "#4cc9f0", "#b5179e", "#06d6a0", "#ffd166"];
+      const c1 = colores[indice % colores.length];
+      const c2 = colores[(indice + 1) % colores.length];
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">' +
+        '<rect width="1000" height="1000" fill="#111116"/>' +
+        '<circle cx="500" cy="500" r="470" fill="none" stroke="' + c1 + '" stroke-width="18" stroke-dasharray="30 15"/>' +
+        '<polygon points="500,60 940,500 500,940 60,500" fill="none" stroke="' + c2 + '" stroke-width="10"/>' +
+        '<circle cx="500" cy="500" r="240" fill="none" stroke="' + c1 + '" stroke-width="8"/>' +
+        '<text x="500" y="160" fill="#ffffff" font-family="sans-serif" font-size="34" font-weight="bold" text-anchor="middle" opacity="0.8">' +
+        'CAPA ' + (indice + 1) + ' (Sube tu imagen)</text></svg>';
+      const img = new Image();
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+      return img;
+    }
